@@ -44,6 +44,7 @@ use crate::{
 	api::{
 		api_tokens::ApiTokens,
 		eos::EosClient,
+		impersonation::Impersonations,
 		lockouts::LockoutLog,
 		oauth::OauthConfig,
 		rate_limit::{RateLimiter, RequestLimits},
@@ -154,6 +155,7 @@ pub(super) struct ApiStateInner {
 	pub(super) s3_public_url: Arc<str>,
 	pub(super) asset_cache: Cache<i32, CachedAssetInfo>,
 	pub(super) realtime: RealtimeState,
+	pub(super) impersonations: Impersonations,
 	pub(super) equipment_persist: PersistQueue<
 		EquipmentPersistence,
 		(Uuid, entities::sea_orm_active_enums::BodySlot),
@@ -269,6 +271,7 @@ impl ApiState {
 				.expect("Unable to generate paseto signing key"),
 			asset_cache,
 			realtime,
+			impersonations: Impersonations::default(),
 			equipment_persist: persistence::spawn_equipment_queue(
 				database.clone(),
 				bonus_catalog.clone(),

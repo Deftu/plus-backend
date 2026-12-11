@@ -102,7 +102,10 @@ use crate::{
 			solve_check::{self, Choice, Solved},
 			tickets
 		},
-		v0::{account::AuthenticationExtractor, websocket::structs::ClientBoundPacket}
+		v0::{
+			account::{AuthenticationExtractor, Impersonated},
+			websocket::structs::ClientBoundPacket
+		}
 	},
 	database::DatabaseUserExt,
 	utils::encryption::MessageCipher
@@ -1766,6 +1769,7 @@ async fn delete_message(
 async fn mark_read(
 	State(state): State<ApiState>,
 	player: SupportPlayer,
+	Impersonated(impersonated): Impersonated,
 	Path(path): Path<MessagePath>
 ) -> SupportResult<StatusCode> {
 	let ready = ready(&state, &player).await?;
@@ -1776,6 +1780,9 @@ async fn mark_read(
 		.await?;
 	if exists == 0 {
 		return Err(SupportError::NotFound);
+	}
+	if impersonated.is_some() {
+		return Ok(StatusCode::NO_CONTENT);
 	}
 	messages::mark_read(&state.database, ticket.id, player.user.id, path.message_id)
 		.await?;
