@@ -18,7 +18,6 @@ use entities::{
 	support_messages,
 	support_pointer_replies,
 	support_read_log,
-	support_test_builds,
 	support_tickets,
 	user
 };
@@ -77,6 +76,7 @@ use crate::{
 			slots,
 			solve_check::{self, By, Check, Choice},
 			staff::{exports, pause},
+			test_builds,
 			tickets
 		}
 	},
@@ -1001,14 +1001,7 @@ async fn delete_ticket(
 		return Ok(false);
 	};
 	let mut keys = stored_keys(&txn, ticket.id).await?;
-	let builds: Vec<String> = SupportTestBuilds::find()
-		.select_only()
-		.column(support_test_builds::Column::S3Key)
-		.filter(support_test_builds::Column::TicketId.eq(ticket.id))
-		.into_tuple()
-		.all(&txn)
-		.await?;
-	keys.extend(builds);
+	keys.extend(test_builds::unshared_keys(&txn, vec![ticket.id]).await?);
 	if !delete_objects(state, &keys).await.is_empty() {
 		return Ok(false);
 	}

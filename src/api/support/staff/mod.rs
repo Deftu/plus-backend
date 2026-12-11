@@ -29,7 +29,7 @@ mod screening;
 mod server;
 mod split;
 mod stats;
-mod test_builds;
+pub(in crate::api::support) mod test_builds;
 pub(in crate::api) mod tickets;
 pub(in crate::api) mod views;
 
