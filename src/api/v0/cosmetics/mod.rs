@@ -4,7 +4,7 @@ mod definitions;
 mod effect;
 mod engine;
 mod get_player;
-mod limits;
+pub(in crate::api) mod limits;
 pub(in crate::api) mod grant;
 mod list;
 mod manage;
