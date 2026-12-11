@@ -61,6 +61,7 @@ mod stream;
 mod sweepers;
 mod test_builds;
 mod tickets;
+pub(in crate::api) mod tracker;
 mod versions;
 mod wait;
 mod webhooks;
@@ -98,6 +99,7 @@ pub(in crate::api) use self::{
 	stream::{Ack as SupportBridgeAck, ServiceEvent as SupportBridgeEvent},
 	sweepers::spawn_support_sweepers,
 	test_builds::spawn_test_build_sender,
+	tracker::spawn_tracker,
 	wait::spawn_wait_estimator
 };
 use crate::{
@@ -132,7 +134,8 @@ struct RuntimeInner {
 	usage_puller: agent::org_usage::UsagePuller,
 	backend_version: Option<String>,
 	replies: Cache<String, DateTime<Utc>>,
-	notices: Cache<String, ()>
+	notices: Cache<String, ()>,
+	tracker: tracker::TrackerRuntime
 }
 
 impl fmt::Debug for SupportRuntime {
@@ -205,7 +208,8 @@ impl SupportRuntime {
 				replies: Cache::builder()
 					.time_to_live(Duration::from_secs(60 * 60))
 					.build(),
-				notices: Cache::builder().time_to_live(NOTICE_TTL).build()
+				notices: Cache::builder().time_to_live(NOTICE_TTL).build(),
+				tracker: tracker::TrackerRuntime::from_args(args)
 			})
 		})
 	}
@@ -264,6 +268,8 @@ impl SupportRuntime {
 	}
 
 	pub(in crate::api) fn notices(&self) -> &Cache<String, ()> { &self.inner.notices }
+
+	pub(in crate::api) fn tracker(&self) -> &tracker::TrackerRuntime { &self.inner.tracker }
 }
 
 pub(in crate::api) fn router() -> ApiRouter<ApiState> {
@@ -284,12 +290,14 @@ pub(in crate::api) fn router() -> ApiRouter<ApiState> {
 		.merge(outcomes::router())
 		.merge(known::router())
 		.merge(wait::router())
+		.merge(tracker::router())
 }
 
 pub(in crate::api) fn public_router() -> ApiRouter<ApiState> {
 	link::public_router()
 		.merge(test_builds::public_router())
 		.merge(webhooks::public_router())
+		.merge(tracker::public_router())
 }
 
 pub(in crate::api) use self::link::{
