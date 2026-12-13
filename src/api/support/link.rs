@@ -62,6 +62,7 @@ use uuid::Uuid;
 use crate::{
 	api::{
 		ApiState,
+		v0::cosmetics::grant::grant_link_unlocks,
 		support::{
 			SupportError,
 			SupportResult,
@@ -670,6 +671,10 @@ pub(in crate::api) async fn link_discord(
 		settled = Some(choices::settle(&txn, &context, orphans).await?);
 	}
 	txn.commit().await?;
+	// The link already stands, so a failed grant is only logged.
+	if let Err(error) = grant_link_unlocks(state, LinkProvider::Discord, &[user.id]).await {
+		tracing::warn!(%error, "couldn't grant cosmetics unlocked by linking Discord");
+	}
 	state.support_runtime.stream().wake();
 	let events = state.support_runtime.staff_events();
 	for ticket in &outcome.slot_changes {

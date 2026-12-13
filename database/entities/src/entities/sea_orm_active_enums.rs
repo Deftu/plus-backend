@@ -1112,6 +1112,8 @@ pub enum TransactionProvider {
 	Event,
 	#[sea_orm(string_value = "gift_code")]
 	GiftCode,
+	#[sea_orm(string_value = "account_link")]
+	AccountLink,
 }
 #[derive(
 	Debug,
@@ -1219,6 +1221,7 @@ pub enum GameLoader {
 #[derive(
 	Debug,
 	Clone,
+	Copy,
 	PartialEq,
 	Eq,
 	EnumIter,

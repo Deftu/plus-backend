@@ -15,6 +15,7 @@ use super::{AdminPlayerError, ManagePlayers, find_player};
 use crate::api::{
 	ApiState,
 	support::{DiscordLinkSource, SupportError, after_discord_unlink},
+	v0::cosmetics::grant::grant_link_unlocks,
 };
 
 const DISCORD_REFUSAL: &str = "Staff can't link Discord accounts. Use Send link button on one of the player's tickets so they link it themselves.";
@@ -97,6 +98,7 @@ pub(super) async fn link(
 		}
 		_ => error.into(),
 	})?;
+	grant_link_unlocks(&state, provider, &[player.id]).await?;
 
 	Ok(StatusCode::NO_CONTENT)
 }
