@@ -32,6 +32,7 @@ use crate::{
 			bonuses::sets_changed,
 			cosmetics::{
 				CosmeticInfo,
+				grant::backfill_link_unlocks,
 				color_slots::{customizable_slots, store_slots},
 				effect::{EffectSlotError, check_slots},
 				engine::{BundleAnalysis, BundleKind, CosmeticBundleError, check_upload},
@@ -654,6 +655,16 @@ async fn endpoint(
 		None => None,
 	};
 
+	let unlock_link = match &group {
+		Some(group) => Cosmetic::find()
+			.filter(cosmetic::Column::GroupId.eq(group.id))
+			.filter(cosmetic::Column::UnlockLink.is_not_null())
+			.one(&state.database)
+			.await?
+			.and_then(|sibling| sibling.unlock_link),
+		None => None,
+	};
+
 	let (store_product_id, price_value) = match sibling {
 		Some(sibling) => (sibling.store_product_id, sibling.base_price),
 		// No price: upload only, priced later or bundled.
@@ -675,6 +686,7 @@ async fn endpoint(
 		base_price: Set(price_value),
 		collection: Set(collection),
 		description: Set(description),
+		unlock_link: Set(unlock_link),
 		..Default::default()
 	}
 	.insert(&state.database)
@@ -684,7 +696,6 @@ async fn endpoint(
 	if model.group_id.is_some() {
 		sets_changed(&state).await;
 	}
-
 	// A failure here leaves a priced cosmetic with no product, which
 	// `provision-paynow` picks up on its next run.
 	let model = match (&model.store_product_id, price_value) {
@@ -732,6 +743,13 @@ async fn endpoint(
 		}))
 		.exec(&state.database)
 		.await?;
+	}
+
+	// After the slots, so granted players can equip it right away.
+	if let Some(provider) = unlock_link
+		&& let Err(error) = backfill_link_unlocks(&state, provider).await
+	{
+		tracing::warn!("Unable to grant new variant to linked players: {error}");
 	}
 
 	let groups = match &group {
