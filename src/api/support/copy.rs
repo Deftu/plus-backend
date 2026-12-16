@@ -12,6 +12,7 @@ pub(crate) const BUG_FILED_SOLVED: &str = "Solved for now: bug filed. You'll hea
                                            when the fix ships. Reply if anything \
                                            changes.";
 pub(crate) const PENDING_REMINDER: &str = "Still need help? Reply here.";
+pub(crate) const NEW_TICKET_SUBJECT: &str = "New ticket";
 pub(crate) const GREETING_ONLY: &str = "What do you need help with? Describe the \
                                         problem and attach a log if the game crashed.";
 pub(crate) const RATING_THANKS: &str = "Thanks for letting us know.";
