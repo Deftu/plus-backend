@@ -364,6 +364,14 @@ async fn agent_stint(
 	})
 }
 
+async fn failed_twice(
+	db: &impl ConnectionTrait,
+	ticket: &support_tickets::Model
+) -> Result<bool, DbErr> {
+	let stint = agent_stint(db, ticket).await?;
+	fanout::failed_twice(db, ticket.id, (!stint.intake).then_some(stint.since)).await
+}
+
 async fn last_reopen(
 	db: &impl ConnectionTrait,
 	ticket_id: Uuid
@@ -422,8 +430,9 @@ async fn paused_ownership(
 async fn uncovered_contact_texts(
 	db: &impl ConnectionTrait,
 	cipher: &MessageCipher,
-	ticket_id: Uuid
+	ticket: &support_tickets::Model
 ) -> SupportResult<Vec<String>> {
+	let ticket_id = ticket.id;
 	let mut select = SupportMessages::find()
 		.filter(support_messages::Column::TicketId.eq(ticket_id))
 		.filter(support_messages::Column::AuthorKind.eq(SupportAuthorKind::Contact))
@@ -432,6 +441,10 @@ async fn uncovered_contact_texts(
 		.filter(support_messages::Column::DeletedAt.is_null());
 	if let Some(since) = covered_since(db, ticket_id).await? {
 		select = select.filter(support_messages::Column::CreatedAt.gt(since));
+	}
+	let stint = agent_stint(db, ticket).await?;
+	if !stint.intake {
+		select = select.filter(support_messages::Column::CreatedAt.gt(stint.since));
 	}
 	let mut texts = Vec::new();
 	for row in select.all(db).await? {
@@ -444,9 +457,9 @@ async fn asks_for_person(
 	db: &impl ConnectionTrait,
 	cipher: &MessageCipher,
 	agent: &SupportAgentSettings,
-	ticket_id: Uuid
+	ticket: &support_tickets::Model
 ) -> SupportResult<Option<&'static str>> {
-	Ok(uncovered_contact_texts(db, cipher, ticket_id)
+	Ok(uncovered_contact_texts(db, cipher, ticket)
 		.await?
 		.iter()
 		.find_map(|text| guardrails::person_reason(text, agent)))
@@ -532,7 +545,7 @@ async fn stop_for(
 	if checking_only {
 		return Ok(None);
 	}
-	if let Some(reason) = asks_for_person(db, cipher, agent, ticket.id).await? {
+	if let Some(reason) = asks_for_person(db, cipher, agent, ticket).await? {
 		return Ok(Some(Stop::HandOff(reason)));
 	}
 	if guardrails::human_only_category(ticket.category.as_deref(), agent) {
@@ -811,7 +824,7 @@ async fn mark_data_loss(
 	if ticket.assignment != Some(SupportAssignment::Agent) {
 		return Ok((ticket, false));
 	}
-	let seen = uncovered_contact_texts(db, cipher, ticket.id)
+	let seen = uncovered_contact_texts(db, cipher, &ticket)
 		.await?
 		.iter()
 		.any(|text| guardrails::data_loss(text, agent));
@@ -927,7 +940,7 @@ async fn screening_failed(
 	})
 	.exec_without_returning(&txn)
 	.await?;
-	let handed = if fanout::failed_twice(&txn, ticket.id).await? {
+	let handed = if failed_twice(&txn, &ticket).await? {
 		Some(
 			hand_off(&txn, cipher, ticket, Handoff {
 				reason: "agent_error",
@@ -1016,7 +1029,7 @@ pub(super) async fn start(
 	}
 	let pick = pacing::pick(&txn, agent, Some(&ticket), now).await?;
 	let mut stop = stop_for(&txn, cipher, agent, &ticket, &contact, &pick, now).await?;
-	if stop.is_none() && expired && fanout::failed_twice(&txn, ticket.id).await? {
+	if stop.is_none() && expired && failed_twice(&txn, &ticket).await? {
 		stop = Some(Stop::HandOff("agent_error"));
 	}
 	if let Some(stop) = stop {
@@ -1351,7 +1364,7 @@ pub(super) async fn end(
 			None => last_turn_error(&txn, ticket.id).await?
 		};
 		let handed =
-			if may_act(&ticket, now) && fanout::failed_twice(&txn, ticket.id).await? {
+			if may_act(&ticket, now) && failed_twice(&txn, &ticket).await? {
 				Some(
 					hand_off(&txn, cipher, ticket, Handoff {
 						reason: "agent_error",
