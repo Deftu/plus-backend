@@ -201,7 +201,7 @@ async fn release(
 	let sent = deliver_held(db, cipher, ticket, message.clone(), Reply {
 		author_kind: SupportAuthorKind::Agent,
 		author_user_id: None,
-		header: None,
+		card: None,
 		content: &content,
 		macro_id: message.macro_id,
 		article_id: None,

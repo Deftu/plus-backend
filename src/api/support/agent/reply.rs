@@ -427,7 +427,7 @@ pub(super) async fn reply(
 			let sent = send_reply(&txn, cipher, ticket, Reply {
 				author_kind: SupportAuthorKind::Agent,
 				author_user_id: None,
-				header: None,
+				card: None,
 				content,
 				macro_id: body.macro_id,
 				article_id,

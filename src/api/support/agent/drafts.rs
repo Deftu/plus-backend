@@ -268,7 +268,7 @@ pub(super) async fn deliver(
 	let sent = deliver_held(db, cipher, ticket, message, Reply {
 		author_kind: SupportAuthorKind::Agent,
 		author_user_id: None,
-		header: None,
+		card: None,
 		content,
 		macro_id: draft.macro_id,
 		article_id: draft.article_id,

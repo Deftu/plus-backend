@@ -192,7 +192,6 @@ pub(super) fn ticket_updated(
 		ticket_id: ticket.id,
 		status: ticket.status,
 		resolution: ticket.resolution,
-		slot: ticket.slot,
 		unread,
 		escalated_at: ticket.escalated_at
 	}

@@ -44,6 +44,7 @@ use crate::{
 		support::{
 			SupportError,
 			SupportResult,
+			cards::{CARD, Card},
 			contacts,
 			copy,
 			deliveries,
@@ -86,14 +87,10 @@ use crate::{
 
 pub(in crate::api) const MESSAGE_DELETED: &str = "message_deleted";
 
-pub(in crate::api) fn staff_header(name: &str) -> String {
-	format!("**{}**", copy::staff_author(name))
-}
-
 pub(in crate::api) struct Reply<'a> {
 	pub(in crate::api) author_kind: SupportAuthorKind,
 	pub(in crate::api) author_user_id: Option<i32>,
-	pub(in crate::api) header: Option<String>,
+	pub(in crate::api) card: Option<Card>,
 	pub(in crate::api) content: &'a str,
 	pub(in crate::api) macro_id: Option<Uuid>,
 	pub(in crate::api) article_id: Option<Uuid>,
@@ -219,29 +216,31 @@ async fn deliver_reply(
 	} else {
 		(message, reply.content.to_owned())
 	};
-	let header = match &reply.header {
-		Some(header) => Some(header.clone()),
-		None if agent => Some(persona::header(persona::name(&ticket))),
-		None => None
+	let card = match reply.card.clone() {
+		Some(card) => card,
+		None if agent => Card::agent(
+			persona::name(&ticket),
+			disclose.then(|| {
+				localized::answering(ticket.language.as_deref(), persona::name(&ticket))
+			})
+		),
+		None => Card::system()
 	};
 	let discord_delivery = match discord::route(db, &ticket, &contact).await? {
 		Some(route) => {
-			let text = match header {
-				Some(header) => format!("{header}\n{content}"),
-				None => content
-			};
+			let text = if disclose { reply.content } else { content.as_str() };
 			let components = solved_buttons(&ticket, &message);
 			let solved = components.as_array().is_some_and(|rows| !rows.is_empty());
 			let mut extra = json!({});
 			extra[discord::SOLVED_BUTTONS] = json!(solved);
-			let delivery =
-				discord::say(db, cipher, route.slot, &route.discord_user_id, Say {
-					message_id: Some(message.id),
-					components,
-					extra,
-					..Say::text(Some(ticket.id), &text)
-				})
-				.await?;
+			let delivery = discord::say(db, cipher, &route.discord_user_id, Say {
+				message_id: Some(message.id),
+				components,
+				card,
+				extra,
+				..Say::text(Some(ticket.id), text)
+			})
+			.await?;
 			if solved {
 				discord::drop_older_solved_buttons(db, ticket.id, delivery).await?;
 			}
@@ -526,7 +525,7 @@ pub(super) async fn post_message(
 	let mut sent = send_reply(&txn, cipher, ticket, Reply {
 		author_kind: SupportAuthorKind::Staff,
 		author_user_id: Some(staff.user.id),
-		header: Some(staff_header(&name)),
+		card: Some(Card::staff(&name)),
 		content: &body.content,
 		macro_id: body.macro_id,
 		article_id: body.article_id,
@@ -655,6 +654,17 @@ async fn original_delivery(
 		.await?)
 }
 
+fn live_components(delivery: &support_deliveries::Model) -> Value {
+	if delivery.payload.get(discord::SOLVED_BUTTONS) == Some(&json!(false)) {
+		return json!([]);
+	}
+	delivery
+		.payload
+		.get("components")
+		.cloned()
+		.unwrap_or_else(|| json!([]))
+}
+
 fn discord_text(
 	cipher: &MessageCipher,
 	delivery: &support_deliveries::Model,
@@ -751,6 +761,8 @@ async fn push_discord_change(
 			json!({
 				"discord_message_id": discord_message_id,
 				"content": cipher.encrypt(&discord_text(cipher, &delivery, before, after)?),
+				"components": live_components(&delivery),
+				"card": delivery.payload.get(CARD).cloned().unwrap_or(Value::Null),
 			})
 		),
 		Change::Delete => (
@@ -760,7 +772,6 @@ async fn push_discord_change(
 	};
 	deliveries::enqueue(
 		db,
-		delivery.slot,
 		delivery.discord_user_id.as_deref(),
 		kind,
 		payload,

@@ -57,6 +57,7 @@ use crate::{
 			SupportError,
 			SupportResult,
 			agent::fanout,
+			cards::Card,
 			choices::Settled,
 			contacts,
 			copy,
@@ -1037,7 +1038,7 @@ async fn act(
 				let reply = send_reply(&txn, cipher, ticket, Reply {
 					author_kind: SupportAuthorKind::Auto,
 					author_user_id: None,
-					header: Some(format!("-# {}", copy::AUTOMATIC_REPLY)),
+					card: Some(Card::auto()),
 					content: &content,
 					macro_id: Some(found.id),
 					article_id: None,
