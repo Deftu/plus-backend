@@ -399,6 +399,12 @@ pub(crate) fn welcome_link_line() -> &'static str {
 	"Play with PolyPlus? Link your Minecraft account so your tickets show in game too."
 }
 
+pub(crate) const PICK_CATEGORY: &str = "Pick a category";
+
+pub(crate) fn category_picked(label: &str) -> String {
+	format!("Got it: {label}. You can change it from the menu above.")
+}
+
 pub(crate) fn category_label(category: &str) -> &str {
 	match category {
 		"crash" => "Crash",

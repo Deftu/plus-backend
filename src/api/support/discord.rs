@@ -47,7 +47,7 @@ use crate::{
 		attachments::{self, Sniffed},
 		contacts,
 		copy,
-		deliveries::{self, Outgoing, PRIMARY, SECONDARY, SUCCESS},
+		deliveries::{self, Outgoing, SECONDARY, SUCCESS},
 		encrypted::open_delivery_components,
 		localized,
 		persona,
@@ -211,8 +211,13 @@ pub(super) async fn say(
 	.await
 }
 
+#[cfg(test)]
 pub(super) fn category_id(ticket_id: Uuid, category: &str) -> String {
 	format!("cat:{}:{category}", ticket_id.simple())
+}
+
+pub(super) fn category_select_id(ticket_id: Uuid) -> String {
+	format!("cat:{}", ticket_id.simple())
 }
 
 pub(super) fn link_id(discord_user_id: &str) -> String {
@@ -262,26 +267,27 @@ pub(super) fn category_components(
 	ticket_id: Uuid,
 	picked: Option<&str>
 ) -> Vec<Value> {
-	let buttons: Vec<Value> = settings
+	let options: Vec<Value> = settings
 		.categories
 		.iter()
+		.take(25)
 		.map(|category| {
-			let style = if picked == Some(category.as_str()) {
-				PRIMARY
-			} else {
-				SECONDARY
-			};
-			deliveries::button(
-				style,
-				copy::category_label(category),
-				&category_id(ticket_id, category)
-			)
+			json!({
+				"label": copy::category_label(category),
+				"value": category,
+				"default": picked == Some(category.as_str()),
+			})
 		})
 		.collect();
-	match deliveries::rows(buttons) {
-		Value::Array(rows) => rows,
-		_ => Vec::new()
-	}
+	vec![json!({
+		"type": 1,
+		"components": [{
+			"type": 3,
+			"custom_id": category_select_id(ticket_id),
+			"placeholder": copy::PICK_CATEGORY,
+			"options": options,
+		}],
+	})]
 }
 
 pub(super) fn link_row(discord_user_id: &str) -> Value {
@@ -308,7 +314,6 @@ pub(super) fn welcome_components(
 	linked: bool
 ) -> Value {
 	let mut rows = category_components(settings, ticket.id, ticket.category.as_deref());
-	rows.truncate(if linked { 5 } else { 4 });
 	if !linked {
 		rows.push(link_row(discord_user_id));
 	}
