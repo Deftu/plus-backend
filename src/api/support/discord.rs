@@ -248,6 +248,69 @@ pub(super) fn solved_row(ticket_id: Uuid) -> Value {
 	})
 }
 
+pub(super) const SOLVED_BUTTONS: &str = "solved_buttons";
+
+pub(super) async fn drop_older_solved_buttons(
+	db: &impl ConnectionTrait,
+	ticket_id: Uuid,
+	keep: Uuid
+) -> Result<(), DbErr> {
+	let older = SupportDeliveries::find()
+		.filter(support_deliveries::Column::TicketId.eq(ticket_id))
+		.filter(support_deliveries::Column::Kind.eq(SupportDeliveryKind::Deliver))
+		.filter(support_deliveries::Column::Id.ne(keep))
+		.filter(Expr::cust(
+			"(support_deliveries.payload->>'solved_buttons')::boolean IS TRUE"
+		))
+		.all(db)
+		.await?;
+	for row in older {
+		let mut payload = row.payload.clone();
+		payload[SOLVED_BUTTONS] = json!(false);
+		if row.status == SupportDeliveryStatus::Pending {
+			payload["components"] = json!([]);
+		} else if row.status == SupportDeliveryStatus::Sent
+			&& let Some(message) = match row.message_id {
+				Some(id) => SupportMessages::find_by_id(id)
+					.filter(support_messages::Column::DeletedAt.is_null())
+					.one(db)
+					.await?,
+				None => None
+			} && let Some(discord_message_id) = message.discord_message_id.as_deref()
+		{
+			let latest = SupportDeliveries::find()
+				.filter(support_deliveries::Column::MessageId.eq(message.id))
+				.filter(support_deliveries::Column::Kind.eq(SupportDeliveryKind::Edit))
+				.filter(support_deliveries::Column::Status.ne(SupportDeliveryStatus::Failed))
+				.filter(Expr::cust("support_deliveries.payload->>'content' IS NOT NULL"))
+				.order_by_desc(support_deliveries::Column::CreatedAt)
+				.one(db)
+				.await?
+				.unwrap_or_else(|| row.clone());
+			if let Some(content) = latest.payload.get("content").cloned() {
+				deliveries::enqueue(
+					db,
+					row.slot,
+					row.discord_user_id.as_deref(),
+					SupportDeliveryKind::Edit,
+					json!({
+						"discord_message_id": discord_message_id,
+						"content": content,
+						"components": [],
+					}),
+					Some(ticket_id),
+					Some(message.id)
+				)
+				.await?;
+			}
+		}
+		let mut active: support_deliveries::ActiveModel = row.into();
+		active.payload = Set(payload);
+		active.update(db).await?;
+	}
+	Ok(())
+}
+
 pub(super) fn rating_id(ticket_id: Uuid, up: bool) -> String {
 	format!(
 		"rate:{}:{}",
