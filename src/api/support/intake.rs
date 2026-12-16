@@ -279,7 +279,10 @@ async fn follow_up(
 	let ticket = tickets::insert(db, NewTicket {
 		contact_id: context.contact.id,
 		source: message.channel,
-		category: previous.category.clone(),
+		category: previous
+			.category
+			.clone()
+			.filter(|_| message.channel != SupportChannel::Discord),
 		subject: messages::subject_for(message.content, context.agent),
 		language: previous
 			.language

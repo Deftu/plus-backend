@@ -313,6 +313,13 @@ impl Matcher {
 
 	pub(in crate::api) fn reads_log_mods(&self) -> bool { !self.log_mods.is_empty() }
 
+	pub(in crate::api) fn category_only(&self) -> bool {
+		!self.categories.is_empty()
+			&& self.keywords.is_none()
+			&& self.signatures.is_none()
+			&& self.log_mods.is_empty()
+	}
+
 	pub(in crate::api) fn allows_category(&self, category: Option<&str>) -> bool {
 		self.categories.is_empty()
 			|| category.is_some_and(|category| {
@@ -556,10 +563,13 @@ fn outcome_of(event: &support_events::Model) -> Option<&str> {
 
 const ACTED: [&str; 3] = ["sent", "set", "accepted"];
 
+const CATEGORY_ONLY: &str = "category_only";
+
 #[derive(Default)]
 struct Fired {
 	acted: HashSet<Uuid>,
-	seen: HashSet<Uuid>
+	seen: HashSet<Uuid>,
+	category_reply_sent: bool
 }
 
 impl Fired {
@@ -579,6 +589,11 @@ async fn fired_rules(db: &impl ConnectionTrait, ticket_id: Uuid) -> Result<Fired
 		fired.seen.insert(rule_id);
 		if outcome_of(&event).is_some_and(|outcome| ACTED.contains(&outcome)) {
 			fired.acted.insert(rule_id);
+		}
+		if outcome_of(&event) == Some("sent")
+			&& event.data.get(CATEGORY_ONLY).and_then(Value::as_bool) == Some(true)
+		{
+			fired.category_reply_sent = true;
 		}
 	}
 	Ok(fired)
@@ -962,9 +977,11 @@ async fn act(
 	}) {
 		return Ok(None);
 	}
-	let automatic =
-		rule.mode == SupportRuleMode::AutoReply && owner_of(&ticket).is_none();
 	let fired = fired_rules(&txn, ticket.id).await?;
+	let category_only = compiled.matcher.category_only();
+	let automatic = rule.mode == SupportRuleMode::AutoReply
+		&& owner_of(&ticket).is_none()
+		&& !(category_only && fired.category_reply_sent);
 	let untouched = trigger.left.is_some_and(|left| {
 		left.status == ticket.status && left.updated_at == ticket.updated_at
 	});
@@ -1063,6 +1080,7 @@ async fn act(
 			"macro_id": found.as_ref().map(|found| found.id),
 			"message_id": trigger_id,
 			"reply_id": sent.as_ref().map(|sent| sent.message.id),
+			CATEGORY_ONLY: category_only,
 		})
 	)
 	.await?;
