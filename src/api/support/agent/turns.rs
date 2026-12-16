@@ -1169,7 +1169,9 @@ pub(super) struct EndTurn {
 	main_model: Option<String>,
 	prompt_version: Option<String>,
 	#[serde(default)]
-	screening_error: bool
+	screening_error: bool,
+	#[serde(default)]
+	detail: Option<String>
 }
 
 pub(super) fn end_doc(op: TransformOperation) -> TransformOperation {
@@ -1190,10 +1192,36 @@ pub(super) fn end_doc(op: TransformOperation) -> TransformOperation {
 			 `support_agent.error_trip` failed \
 			 turns in a row across all tickets turn the agent off. Set \
 			 `screening_error` when the turn failed because screening couldn't answer: \
-			 it still counts for the ticket but not toward the circuit breaker. `409 \
-			 turn_stale` when the turn already ended."
+			 it still counts for the ticket but not toward the circuit breaker. \
+			 `detail` is an optional plain reason for a failed turn, such as a model \
+			 refusal; it's kept as a `turn_error` event and becomes the handoff's \
+			 `detail` when the failure hands the ticket off. `409 turn_stale` when \
+			 the turn already ended."
 		)
 		.tag("support-agent")
+}
+
+const TURN_ERROR: &str = "turn_error";
+
+async fn last_turn_error(
+	db: &impl ConnectionTrait,
+	ticket_id: Uuid
+) -> SupportResult<Option<String>> {
+	let since = TimeDelta::hours(1);
+	Ok(SupportEvents::find()
+		.filter(support_events::Column::TicketId.eq(ticket_id))
+		.filter(support_events::Column::Kind.eq(TURN_ERROR))
+		.filter(support_events::Column::CreatedAt.gt(Utc::now() - since))
+		.order_by_desc(support_events::Column::Id)
+		.one(db)
+		.await?
+		.and_then(|event| {
+			event
+				.data
+				.get("detail")
+				.and_then(serde_json::Value::as_str)
+				.map(str::to_owned)
+		}))
 }
 
 fn label(value: Option<String>) -> SupportResult<Option<String>> {
@@ -1308,6 +1336,20 @@ pub(super) async fn end(
 	if failed {
 		let txn = state.database.begin().await?;
 		let ticket = lock_ticket(&txn, path.id).await?;
+		let detail = match handoff::detail(body.detail.as_deref()) {
+			Some(detail) => {
+				events::write(
+					&txn,
+					ticket.id,
+					None,
+					TURN_ERROR,
+					json!({ "turn_id": path.turn_id, "detail": detail })
+				)
+				.await?;
+				Some(detail)
+			}
+			None => last_turn_error(&txn, ticket.id).await?
+		};
 		let handed =
 			if may_act(&ticket, now) && fanout::failed_twice(&txn, ticket.id).await? {
 				Some(
@@ -1316,7 +1358,7 @@ pub(super) async fn end(
 						note: None,
 						run_id: None,
 						turn_id: Some(path.turn_id),
-						extra: json!({ "by": "backend" })
+						extra: json!({ "by": "backend", "detail": detail })
 					})
 					.await?
 				)
