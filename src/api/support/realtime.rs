@@ -111,6 +111,7 @@ pub struct SupportPacketMessage {
 	pub merged_into_id: Option<Uuid>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub article: Option<PlayerArticle>,
+	pub offers_fix: bool,
 	pub created_at: DateTime<FixedOffset>
 }
 

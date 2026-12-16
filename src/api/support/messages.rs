@@ -63,6 +63,7 @@ pub(super) struct NewMessage<'a> {
 	pub(super) idempotency_key: Option<String>,
 	pub(super) agent_run_id: Option<Uuid>,
 	pub(super) awaiting_choice: bool,
+	pub(super) offers_fix: bool,
 	pub(super) choice_id: Option<Uuid>,
 	pub(super) queued_at: Option<DateTime<FixedOffset>>,
 	pub(super) created_at: Option<DateTime<FixedOffset>>
@@ -106,6 +107,7 @@ pub(super) async fn insert(
 		idempotency_key: Set(message.idempotency_key),
 		delivery: Set(SupportMessageDelivery::Sent),
 		awaiting_choice: Set(message.awaiting_choice),
+		offers_fix: Set(message.offers_fix),
 		choice_id: Set(message.choice_id),
 		created_at: Set(message
 			.created_at
@@ -359,6 +361,7 @@ pub(super) async fn views(
 					.article_id
 					.filter(|_| !deleted)
 					.and_then(|id| articles.get(&id).cloned()),
+				offers_fix: row.offers_fix && !deleted,
 				created_at: row.created_at
 			})
 		})

@@ -98,7 +98,8 @@ pub(in crate::api) struct Reply<'a> {
 	pub(in crate::api) macro_id: Option<Uuid>,
 	pub(in crate::api) article_id: Option<Uuid>,
 	pub(in crate::api) agent_run_id: Option<Uuid>,
-	pub(in crate::api) keep_status: bool
+	pub(in crate::api) keep_status: bool,
+	pub(in crate::api) offers_fix: bool
 }
 
 pub(in crate::api) struct SentReply {
@@ -119,9 +120,12 @@ pub(in crate::api) fn next_status(
 	}
 }
 
-fn solved_buttons(ticket: &support_tickets::Model, author: SupportAuthorKind) -> Value {
-	let team = matches!(author, SupportAuthorKind::Staff | SupportAuthorKind::Agent);
-	if team && realtime::status_unsolved(ticket.status) {
+fn solved_buttons(ticket: &support_tickets::Model, message: &support_messages::Model) -> Value {
+	let team = matches!(
+		message.author_kind,
+		SupportAuthorKind::Staff | SupportAuthorKind::Agent
+	);
+	if team && message.offers_fix && realtime::status_unsolved(ticket.status) {
 		json!([discord::solved_row(ticket.id)])
 	} else {
 		json!([])
@@ -170,6 +174,7 @@ pub(in crate::api) async fn send_reply(
 		macro_id: reply.macro_id,
 		article_id,
 		agent_run_id: reply.agent_run_id,
+		offers_fix: reply.offers_fix,
 		..Default::default()
 	})
 	.await?;
@@ -225,7 +230,7 @@ async fn deliver_reply(
 				Some(header) => format!("{header}\n{content}"),
 				None => content
 			};
-			let components = solved_buttons(&ticket, reply.author_kind);
+			let components = solved_buttons(&ticket, &message);
 			let solved = components.as_array().is_some_and(|rows| !rows.is_empty());
 			let mut extra = json!({});
 			extra[discord::SOLVED_BUTTONS] = json!(solved);
@@ -339,7 +344,9 @@ pub(super) struct PostStaffMessage {
 	#[serde(default)]
 	as_helper: bool,
 	#[serde(default)]
-	triage: bool
+	triage: bool,
+	#[serde(default)]
+	offers_fix: bool
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -368,7 +375,11 @@ pub(super) fn post_doc(op: TransformOperation) -> TransformOperation {
 			 project; `409 closed` on a closed ticket. Notes, whispers and helper \
 			 replies need `MANAGE_SUPPORT` or `SUPPORT_DEV` on the ticket; other public \
 			 replies need `MANAGE_SUPPORT`. A macro's actions apply only on a reply \
-			 that isn't a helper reply and comes from `MANAGE_SUPPORT`."
+			 that isn't a helper reply and comes from `MANAGE_SUPPORT`. `offers_fix` \
+			 marks a public reply that offers a fix (the panel's \"Send and ask if \
+			 fixed\"): on Discord it carries the It's fixed and I fixed it myself \
+			 buttons, and the buttons leave older fix offers on the ticket. Ignored on \
+			 notes and whispers."
 		)
 		.tag("support")
 }
@@ -520,7 +531,8 @@ pub(super) async fn post_message(
 		macro_id: body.macro_id,
 		article_id: body.article_id,
 		agent_run_id: None,
-		keep_status: false
+		keep_status: false,
+		offers_fix: body.offers_fix
 	})
 	.await?;
 	let applied = macros::on_staff_send(

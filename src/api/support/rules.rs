@@ -1042,7 +1042,8 @@ async fn act(
 					macro_id: Some(found.id),
 					article_id: None,
 					agent_run_id: None,
-					keep_status: true
+					keep_status: true,
+					offers_fix: false
 				})
 				.await?;
 				macros::count_use(&txn, found.id).await?;
