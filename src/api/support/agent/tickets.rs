@@ -170,8 +170,9 @@ pub(super) fn work_doc(op: TransformOperation) -> TransformOperation {
 			 covered (`reason: wake`) and agent-owned tickets with an audit finding no \
 			 finished turn has covered (`reason: audit`), oldest first. Plain \
 			 acknowledgements don't count as waiting, except during a Solved check. \
-			 `ready_at` is when the quiet window after the player's last message ends; \
-			 a turn started before it answers `429 quiet_window`. Read it after a \
+			 `ready_at` is when the quiet window after the player's last message ends, \
+			 or when that message was sent if it already looks complete; a turn \
+			 started before it answers `429 quiet_window`. Read it after a \
 			 reconnect; the event stream is the normal wake-up."
 		)
 		.tag("support-agent")

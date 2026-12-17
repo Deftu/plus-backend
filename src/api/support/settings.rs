@@ -579,7 +579,7 @@ impl Default for SupportAgentSettings {
 			caps: AgentCaps::default(),
 			budget: AgentBudget::default(),
 			pacing: AgentPacing::default(),
-			quiet_window_secs: 3 * MINUTE,
+			quiet_window_secs: 30,
 			watchdog_minutes: 10,
 			turn_lock_secs: 5 * MINUTE,
 			pause_minutes: 30,
