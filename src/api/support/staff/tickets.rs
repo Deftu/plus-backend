@@ -593,7 +593,10 @@ pub(super) fn get_doc(op: TransformOperation) -> TransformOperation {
 			 anything read, for previews; `unread` then says whether the player \
 			 wrote after you last opened it. `watching` says whether you watch it. A \
 			 `SUPPORT_DEV` maintainer without `VIEW_SUPPORT` gets `view: maintainer`, \
-			 which leaves out `contact` and `user` (both null)."
+			 which leaves out `contact` and `user` (both null). A `rule` event's \
+			 `reply_id` is the automatic reply it sent; `resolved` says whether the \
+			 rule resolved the ticket, with the resolution in `resolved_as` and \
+			 `resolved_detail`."
 		)
 		.tag("support")
 }

@@ -665,14 +665,8 @@ pub(in crate::api) async fn accept(
 		}
 		if resolution.is_none()
 			&& let Some(rule) = SupportRules::find_by_id(pending.rule_id).one(db).await?
-			&& let Some(set) =
-				rule.set.and_then(|value| from_value::<RuleSet>(value).ok())
-			&& let Some(found) = set.resolution
-			&& (found != SupportResolution::ThirdPartyMod
-				|| from_value::<RuleMatch>(rule.r#match)
-					.is_ok_and(|matching| !matching.log_mods.is_empty()))
 		{
-			resolution = Some((found, set.resolution_detail));
+			resolution = accepted_resolution(&rule);
 		}
 		bump(db, pending.rule_id, support_rules::Column::Accepted).await?;
 		events::write(
@@ -689,6 +683,17 @@ pub(in crate::api) async fn accept(
 		.await?;
 	}
 	Ok(resolution)
+}
+
+pub(in crate::api) fn accepted_resolution(
+	rule: &support_rules::Model
+) -> Option<(SupportResolution, Option<String>)> {
+	let set = from_value::<RuleSet>(rule.set.clone()?).ok()?;
+	let found = set.resolution?;
+	(found != SupportResolution::ThirdPartyMod
+		|| from_value::<RuleMatch>(rule.r#match.clone())
+			.is_ok_and(|matching| !matching.log_mods.is_empty()))
+	.then_some((found, set.resolution_detail))
 }
 
 async fn first_contact_message(
@@ -1067,6 +1072,9 @@ async fn act(
 			applied.ticket.resolution,
 			applied.ticket.resolution_detail.clone()
 		);
+	let resolved = changed
+		&& changes.resolution.is_some()
+		&& applied.ticket.status == SupportTicketStatus::Resolved;
 	events::write(
 		&txn,
 		applied.ticket.id,
@@ -1080,6 +1088,11 @@ async fn act(
 			"macro_id": found.as_ref().map(|found| found.id),
 			"message_id": trigger_id,
 			"reply_id": sent.as_ref().map(|sent| sent.message.id),
+			"resolved": resolved,
+			"resolved_as": resolved.then_some(applied.ticket.resolution).flatten(),
+			"resolved_detail": resolved
+				.then(|| applied.ticket.resolution_detail.clone())
+				.flatten(),
 			CATEGORY_ONLY: category_only,
 		})
 	)
