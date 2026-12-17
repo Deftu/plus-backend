@@ -96,7 +96,7 @@ pub(super) fn reply_doc(op: TransformOperation) -> TransformOperation {
 		.description(
 			"One reply per turn (`409 already_replied`). In `send` mode the reply goes \
 			 to the player after the guardrails: a mention, a request for secrets, \
-			 money wording, or a build page that isn't this ticket's keeps the reply as \
+			 a promise of money, items or a refund, or a build page that isn't this ticket's keeps the reply as \
 			 an internal note and hands the ticket off (`409 guardrail`). A link off \
 			 the allowlist holds the reply for staff approval and answers `delivery: \
 			 held` with `held: link_approval` and `approval_ids`. In `shadow` and \
