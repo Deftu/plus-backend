@@ -1062,7 +1062,8 @@ pub(super) async fn start(
 		replied: Set(false),
 		screening_error: Set(false),
 		canary_id: Set(assigned.canary_id),
-		main_model: Set(None)
+		main_model: Set(None),
+		skip_breaker: Set(false)
 	})
 	.exec_without_returning(&txn)
 	.await?;
@@ -1129,6 +1130,8 @@ pub(super) struct EndTurn {
 	#[serde(default)]
 	screening_error: bool,
 	#[serde(default)]
+	skip_breaker: bool,
+	#[serde(default)]
 	detail: Option<String>
 }
 
@@ -1150,7 +1153,10 @@ pub(super) fn end_doc(op: TransformOperation) -> TransformOperation {
 			 `support_agent.error_trip` failed \
 			 turns in a row across all tickets turn the agent off. Set \
 			 `screening_error` when the turn failed because screening couldn't answer: \
-			 it still counts for the ticket but not toward the circuit breaker. \
+			 it still counts for the ticket but not toward the circuit breaker. Set \
+			 `skip_breaker` when the turn failed for a reason outside the agent, such \
+			 as a backend tool that answered too slowly: it also counts for the ticket \
+			 but not toward the circuit breaker. \
 			 `detail` is an optional plain reason for a failed turn, such as a model \
 			 refusal; it's kept as a `turn_error` event and becomes the handoff's \
 			 `detail` when the failure hands the ticket off. `409 turn_stale` when \
@@ -1220,6 +1226,7 @@ pub(super) async fn end(
 	);
 	let screening_error =
 		body.screening_error && body.outcome == SupportTurnOutcome::Error;
+	let skip_breaker = body.skip_breaker && body.outcome == SupportTurnOutcome::Error;
 	let failed = body.outcome == SupportTurnOutcome::Error || now - started_at > lock;
 	let outcome = if failed {
 		SupportTurnOutcome::Error
@@ -1234,6 +1241,7 @@ pub(super) async fn end(
 	active.prompt_version = Set(prompt_version);
 	active.failed = Set(failed);
 	active.screening_error = Set(screening_error);
+	active.skip_breaker = Set(skip_breaker);
 	active.update(&txn).await?;
 	txn.commit().await?;
 	if drafts::of_turn(&state.database, path.id, path.turn_id)
