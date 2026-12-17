@@ -27,7 +27,7 @@ use crate::api::{
 };
 
 const MAX_CHARS: usize = 32;
-const BLOCKED: &[char] = &['@', '<', '>', '*', '_', '~', '`', '|', '\\', '[', ']', '#'];
+const BLOCKED: &[char] = &['@', '<', '>', '*', '~', '`', '|', '\\', '[', ']', '#'];
 const INVISIBLE: &[char] = &[
 	'\u{00ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{2028}',
 	'\u{2029}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2060}',
@@ -64,7 +64,7 @@ pub(super) fn put_doc(op: TransformOperation) -> TransformOperation {
 		.summary("Set the name players see on your replies")
 		.description(
 			"`public_name` is trimmed and must be 1 to 32 characters, without @, <, >, \
-			 *, _, ~, `, |, \\, [, ], #, line breaks or invisible characters. null \
+			 *, ~, `, |, \\, [, ], #, line breaks or invisible characters. null \
 			 clears it, so players see your account name again. It applies to replies \
 			 sent from now on; Discord messages already sent keep the old name. `400` \
 			 for a name that breaks these rules. Requires `VIEW_SUPPORT`, \
@@ -91,7 +91,7 @@ pub(in crate::api::support) fn check(name: &str) -> SupportResult<String> {
 	}
 	if name.chars().any(|character| BLOCKED.contains(&character)) {
 		return Err(SupportError::invalid(
-			"The name can't have @, <, >, *, _, ~, `, |, \\, [, ] or #"
+			"The name can't have @, <, >, *, ~, `, |, \\, [, ] or #"
 		));
 	}
 	Ok(name.to_owned())
