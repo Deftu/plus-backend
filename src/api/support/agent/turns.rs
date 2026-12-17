@@ -28,7 +28,6 @@ use sea_orm::{
 	ActiveModelTrait,
 	ColumnTrait,
 	ConnectionTrait,
-	DatabaseTransaction,
 	DbBackend,
 	DbErr,
 	EntityTrait,
@@ -285,9 +284,9 @@ pub(super) fn start_doc(op: TransformOperation) -> TransformOperation {
 			 choice. `409 handed_off` when the backend handed the ticket to a person \
 			 instead (a cap, the budget, a request for a person, human-only work, \
 			 failed turns, a screening flag or cutoff). The backend screens the \
-			 ticket's player text first: when the classifier can't answer, the attempt \
-			 counts as a failed turn (not toward the circuit breaker) and answers `503 \
-			 screening_unavailable`. `429 hourly_cap` while the hourly turn cap is \
+			 ticket's player text first: when the classifier can't answer, no turn \
+			 starts and the start answers `503 screening_unavailable`; retry it later. \
+			 The watchdog hands the ticket to a person if screening stays down. `429 hourly_cap` while the hourly turn cap is \
 			 reached, and for Discord-only contacts past its linked-first share. `409 \
 			 not_agent_owned`, `409 paused`, `409 closed`, `409 greeting_hold` while a \
 			 greeting-only ticket waits for the player's next message, `403` when the \
@@ -909,64 +908,6 @@ fn handed_off(reason: &str) -> SupportError {
 	)
 }
 
-async fn screening_failed(
-	state: &ApiState,
-	txn: DatabaseTransaction,
-	ticket: support_tickets::Model,
-	run_id: Uuid,
-	expired: bool
-) -> SupportResult<(StatusCode, Json<TurnStarted>)> {
-	let cipher = state.support_runtime.cipher()?;
-	let now = Utc::now().fixed_offset();
-	SupportAgentTurns::insert(support_agent_turns::ActiveModel {
-		id: Set(Uuid::now_v7()),
-		ticket_id: Set(ticket.id),
-		run_id: Set(run_id),
-		model: Set(None),
-		prompt_version: Set(None),
-		started_at: Set(now),
-		ended_at: Set(Some(now)),
-		outcome: Set(Some(SupportTurnOutcome::Error)),
-		tokens_in: Set(0),
-		tokens_out: Set(0),
-		cost_usd: Set(0.0),
-		key_ref: Set(None),
-		log_bytes: Set(0),
-		failed: Set(true),
-		replied: Set(false),
-		screening_error: Set(true),
-		canary_id: Set(None),
-		main_model: Set(None)
-	})
-	.exec_without_returning(&txn)
-	.await?;
-	let handed = if failed_twice(&txn, &ticket).await? {
-		Some(
-			hand_off(&txn, cipher, ticket, Handoff {
-				reason: "agent_error",
-				note: None,
-				run_id: None,
-				turn_id: None,
-				extra: json!({ "by": "backend", "screening_error": true })
-			})
-			.await?
-		)
-	} else {
-		None
-	};
-	txn.commit().await?;
-	if expired {
-		fanout::check_breaker(state).await;
-	}
-	match handed {
-		Some(outcome) => {
-			handoff::after(state, &outcome).await;
-			Err(handed_off("agent_error"))
-		}
-		None => Err(SupportError::ScreeningUnavailable)
-	}
-}
-
 fn hourly_refused() -> SupportError {
 	SupportError::refused(
 		"hourly_cap",
@@ -1069,7 +1010,11 @@ pub(super) async fn start(
 		});
 	}
 	if caught_up.pending > 0 {
-		return screening_failed(&state, txn, ticket, caller.run_id, expired).await;
+		txn.commit().await?;
+		if expired {
+			fanout::check_breaker(&state).await;
+		}
+		return Err(SupportError::ScreeningUnavailable);
 	}
 	let waiting = triage::waiting(
 		&txn,
