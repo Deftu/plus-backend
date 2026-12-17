@@ -494,6 +494,69 @@ pub(super) fn notes_doc(op: TransformOperation) -> TransformOperation {
 		.tag("support-agent")
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub(super) struct AgentProject {
+	id: Uuid,
+	slug: String,
+	name: String,
+	github_repo: Option<String>,
+	in_oneclient_bundles: bool
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub(super) struct AgentProjects {
+	projects: Vec<AgentProject>,
+	repos: Vec<String>
+}
+
+pub(super) fn projects_doc(op: TransformOperation) -> TransformOperation {
+	op.id("supportAgentProjects")
+		.summary("Projects and GitHub repos")
+		.description(
+			"The support projects that aren't archived, by name, and `repos`: every \
+			 GitHub repo the agent may search issues in and file to. That's \
+			 `support.github_repos` plus each project's `github_repo`, the same rule \
+			 the issue routes check."
+		)
+		.tag("support-agent")
+}
+
+pub(super) async fn projects(
+	State(state): State<ApiState>,
+	_caller: AgentCaller
+) -> SupportResult<Json<AgentProjects>> {
+	let settings = state.settings.get();
+	let rows = SupportProjects::find()
+		.order_by_asc(support_projects::Column::Name)
+		.all(&state.database)
+		.await?;
+	let mut repos: Vec<String> = Vec::new();
+	for repo in settings
+		.support
+		.github_repos
+		.iter()
+		.chain(rows.iter().filter_map(|row| row.github_repo.as_ref()))
+	{
+		let repo = repo.trim();
+		if !repo.is_empty() && !repos.iter().any(|seen| seen.eq_ignore_ascii_case(repo)) {
+			repos.push(repo.to_owned());
+		}
+	}
+	repos.sort_by_key(|repo| repo.to_ascii_lowercase());
+	let projects = rows
+		.into_iter()
+		.filter(|row| !row.archived)
+		.map(|row| AgentProject {
+			id: row.id,
+			slug: row.slug,
+			name: row.name,
+			github_repo: row.github_repo,
+			in_oneclient_bundles: row.in_oneclient_bundles
+		})
+		.collect();
+	Ok(Json(AgentProjects { projects, repos }))
+}
+
 fn names(project: &support_projects::Model, wanted: &str) -> bool {
 	project.id.to_string() == wanted
 		|| project.slug.eq_ignore_ascii_case(wanted)

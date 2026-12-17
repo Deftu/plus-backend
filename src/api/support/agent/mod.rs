@@ -320,6 +320,10 @@ pub(super) fn router() -> ApiRouter<ApiState> {
 			get_with(library::notes, library::notes_doc)
 		)
 		.api_route(
+			"/agent/support/projects",
+			get_with(library::projects, library::projects_doc)
+		)
+		.api_route(
 			"/agent/support/issues",
 			get_with(issues::search, issues::search_doc)
 		)
