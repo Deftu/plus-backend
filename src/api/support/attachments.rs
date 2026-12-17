@@ -12,7 +12,11 @@ use axum::{
 use chrono::{DateTime, TimeDelta, Utc};
 use entities::{
 	prelude::*,
-	sea_orm_active_enums::{SupportAttachmentKind, SupportAttachmentStorage},
+	sea_orm_active_enums::{
+		SupportAttachmentKind,
+		SupportAttachmentStorage,
+		SupportAuthorKind
+	},
 	support_attachments,
 	support_messages,
 	support_uploads
@@ -55,6 +59,7 @@ const UPLOAD_TTL: Duration = Duration::from_secs(60 * 60);
 const SWEEP_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const MAX_FILE_NAME: usize = 200;
 const ACCEPTED: &[&str] = &["log", "txt", "json", "png", "jpg", "webp", "gif"];
+pub(super) const STAFF_UPLOADS: &str = "support/staff-uploads/";
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct UploadRequest {
@@ -410,6 +415,7 @@ pub(super) async fn stored_today(
 		.select_only()
 		.column(support_messages::Column::Id)
 		.filter(support_messages::Column::TicketId.eq(ticket_id))
+		.filter(support_messages::Column::AuthorKind.eq(SupportAuthorKind::Contact))
 		.into_query();
 	let total = SupportAttachments::find()
 		.select_only()
@@ -444,6 +450,7 @@ pub(super) async fn daily_frees_at(
 		.select_only()
 		.column(support_messages::Column::Id)
 		.filter(support_messages::Column::TicketId.eq(ticket_id))
+		.filter(support_messages::Column::AuthorKind.eq(SupportAuthorKind::Contact))
 		.into_query();
 	let mut stored = SupportAttachments::find()
 		.filter(support_attachments::Column::MessageId.in_subquery(messages))
@@ -476,6 +483,7 @@ async fn take_upload(
 	let expired = Utc::now() - TimeDelta::from_std(UPLOAD_TTL).unwrap_or_default();
 	let Some(upload) = SupportUploads::find_by_id(id)
 		.filter(support_uploads::Column::ContactId.eq(contact_id))
+		.filter(support_uploads::Column::S3Key.not_like(format!("{STAFF_UPLOADS}%")))
 		.filter(support_uploads::Column::CreatedAt.gt(expired))
 		.one(db)
 		.await?
