@@ -1,13 +1,17 @@
 use std::{collections::HashMap, slice, str, time::Duration};
 
 use aide::{
-	axum::{ApiRouter, routing::post_with},
+	axum::{
+		ApiRouter,
+		routing::{get_with, post_with}
+	},
 	transform::TransformOperation
 };
 use axum::{
 	Json,
-	extract::State,
-	http::{HeaderMap, HeaderValue, StatusCode, header}
+	extract::{Path, State},
+	http::{HeaderMap, HeaderValue, StatusCode, header},
+	response::{IntoResponse, Response}
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use entities::{
@@ -47,10 +51,11 @@ use crate::api::{
 		SupportResult,
 		contacts,
 		copy,
-		player::{SupportClient, SupportPlayer},
+		player::{SupportClient, SupportPlayer, own_ticket},
 		queue::{self, Entry},
 		redaction,
 		settings::SupportSettings,
+		staff::attachments::{image_type, stored_bytes},
 		sweepers
 	}
 };
@@ -88,9 +93,76 @@ fn upload_doc(op: TransformOperation) -> TransformOperation {
 		.tag("support")
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AttachmentPath {
+	id: Uuid
+}
+
+fn content_doc(op: TransformOperation) -> TransformOperation {
+	op.id("getSupportPlayerImage")
+		.summary("An image on one of your tickets")
+		.description(
+			"Serves a stored PNG, JPEG, GIF or WebP image from a message on one of your \
+			 tickets, from you or the team. Message attachments carry this path as \
+			 `url` when they can be shown. Team notes, deleted team messages, files \
+			 that aren't images and files kept only on Discord answer `404`; `410 \
+			 gone` once the file is gone."
+		)
+		.tag("support")
+}
+
 pub(super) fn router() -> ApiRouter<ApiState> {
 	ApiRouter::new()
 		.api_route("/support/attachments", post_with(create_upload, upload_doc))
+		.api_route(
+			"/support/attachments/{id}/content",
+			get_with(player_content, content_doc)
+		)
+}
+
+async fn player_content(
+	State(state): State<ApiState>,
+	player: SupportPlayer,
+	Path(path): Path<AttachmentPath>
+) -> SupportResult<Response> {
+	let db = &state.database;
+	let contact = contacts::for_user(db, &player.user).await?;
+	let attachment = SupportAttachments::find_by_id(path.id)
+		.one(db)
+		.await?
+		.filter(|attachment| attachment.storage == SupportAttachmentStorage::Stored)
+		.ok_or(SupportError::NotFound)?;
+	let message = SupportMessages::find_by_id(attachment.message_id)
+		.one(db)
+		.await?
+		.filter(|message| !message.internal && !message.awaiting_choice)
+		.filter(|message| {
+			message.deleted_at.is_none()
+				|| message.author_kind == SupportAuthorKind::Contact
+		})
+		.ok_or(SupportError::NotFound)?;
+	own_ticket(db, &contact, message.ticket_id).await?;
+	if attachment.gone_at.is_some() {
+		return Err(SupportError::gone("gone", "This file is no longer available"));
+	}
+	let bytes = stored_bytes(&state, &attachment).await?;
+	let content_type = image_type(&bytes).ok_or(SupportError::NotFound)?;
+	let mut response = bytes.into_response();
+	let headers = response.headers_mut();
+	headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+	headers.insert(
+		header::X_CONTENT_TYPE_OPTIONS,
+		HeaderValue::from_static("nosniff")
+	);
+	headers.insert(
+		header::CACHE_CONTROL,
+		HeaderValue::from_static("private, max-age=3600")
+	);
+	headers.insert(
+		header::CONTENT_SECURITY_POLICY,
+		HeaderValue::from_static("default-src 'none'; sandbox")
+	);
+	Ok(response)
 }
 
 pub(super) fn extension(file_name: &str) -> Option<String> {
